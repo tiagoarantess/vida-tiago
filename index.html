@@ -247,13 +247,21 @@ body.mapa-aberto .pad,body.mapa-aberto .keys,body.mapa-aberto .full{display:none
   #tcIntro .tc-ilha,#tcIntro.tc-revelada .tc-ilha{object-fit:contain;object-position:center;transform:none;
     -webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);
     mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
-  .tc-intro-copy{padding-bottom:calc(7dvh + env(safe-area-inset-bottom))}
+  #tcIntro .tc-intro-copy{padding-bottom:calc(7dvh + env(safe-area-inset-bottom))}
 }
-/* celular: bloco inteiro (subtítulo, título e botão Entrar) bem mais para
-   cima: subtítulo perto da ponte, longe das pedras do final da ilha,
-   com respiro embaixo (conferido em 390x844) */
+/* celular: bloco inteiro (subtítulo, título e botão Entrar) ancorado
+   pelo topo, não pelo padding de baixo. A ponte da imagem fica a ~49%
+   da altura em qualquer altura de celular (cover + object-position
+   40%), então o subtítulo nasce logo acima dela e o botão mantém
+   respiro embaixo. Atenção: esta regra precisa de especificidade
+   maior que a base .tc-intro-copy, que vem depois no arquivo e cujo
+   padding shorthand sobrescrevia o padding-bottom das versões
+   anteriores (era por isso que no celular caía tudo para baixo).
+   Conferido em 390x844, 390x700, 390x660 e 360x640. */
 @media (max-width:640px){
-  .tc-intro-copy{padding-bottom:calc(20dvh + env(safe-area-inset-bottom))}
+  #tcIntro .tc-intro-copy{position:absolute;left:0;right:0;margin:0 auto;
+    top:min(46.5dvh,calc(100dvh - 300px));
+    padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 }
 #tcIntro .tc-veu{position:absolute;inset:0;background:linear-gradient(180deg,rgba(22,11,46,.34),transparent 32%,transparent 54%,rgba(16,8,36,.78));z-index:2}
 .tc-nuvem{position:absolute;z-index:4;pointer-events:none;border-radius:50%;opacity:0;filter:blur(14px);
@@ -758,7 +766,7 @@ function bumpCombo(){
    "Praises" completa, tocando até o fim e recomeçando naturalmente.
    Sem efeitos gerados: o original só tinha música. */
 let musicaEls = [null, null], musicaIdx = 0, trechoAtual = null, gestoAudio = false, veioDeVoo = false;
-let camadaSom = 'fora', ambienteCtx = null, ambienteGain = null;
+let camadaSom = 'fora', ambienteCtx = null, ambienteGain = null, gestoAudioEm = 0;
 const VOLUME_FORA = 0.03, VOLUME_CIDADE = 0.5, VOLUME_PRAISES_CIDADE = 0.16; /* Praises bem baixinha fora, só um pouquinho mais alta no jogo */
 function camadaAgora(){
   if (mode === 'play' || mode === 'flight' || mode === 'quarto' || mode === 'final' || mode === 'done') return 'cidade';
@@ -806,29 +814,31 @@ function ambienteMar(ligar){
         ambienteGain.gain.value = 0;
         const dur = 3, buf = ambienteCtx.createBuffer(1, ambienteCtx.sampleRate * dur, ambienteCtx.sampleRate);
         const dados = buf.getChannelData(0);
-        let ultimo = 0;
-        for (let i = 0; i < dados.length; i++){ /* ruído marrom suave, sem chiado */
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < dados.length; i++){ /* ruído rosa: tem médios, o mar aparece até no alto-falante do celular (o marrom de antes era grave demais e sumia) */
           const branco = Math.random() * 2 - 1;
-          ultimo = (ultimo + 0.02 * branco) / 1.02;
-          dados[i] = ultimo * 3.2;
+          b0 = 0.997 * b0 + 0.029591 * branco;
+          b1 = 0.985 * b1 + 0.032534 * branco;
+          b2 = 0.95 * b2 + 0.048056 * branco;
+          dados[i] = (b0 + b1 + b2 + branco * 0.05) * 0.95;
         }
         const fonte = ambienteCtx.createBufferSource();
         fonte.buffer = buf; fonte.loop = true;
         const filtro = ambienteCtx.createBiquadFilter();
-        filtro.type = 'lowpass'; filtro.frequency.value = 520; filtro.Q.value = 0.4;
-        const onda = ambienteCtx.createGain(); onda.gain.value = 0.72;
+        filtro.type = 'lowpass'; filtro.frequency.value = 820; filtro.Q.value = 0.4;
+        const onda = ambienteCtx.createGain(); onda.gain.value = 0.75;
         const lfo = ambienteCtx.createOscillator(); lfo.frequency.value = 0.09;
-        const lfoGain = ambienteCtx.createGain(); lfoGain.gain.value = 0.28;
+        const lfoGain = ambienteCtx.createGain(); lfoGain.gain.value = 0.25;
         lfo.connect(lfoGain); lfoGain.connect(onda.gain); lfo.start();
         const lfoFiltro = ambienteCtx.createOscillator(); lfoFiltro.frequency.value = 0.06;
-        const lfoFiltroGain = ambienteCtx.createGain(); lfoFiltroGain.gain.value = 160;
+        const lfoFiltroGain = ambienteCtx.createGain(); lfoFiltroGain.gain.value = 260;
         lfoFiltro.connect(lfoFiltroGain); lfoFiltroGain.connect(filtro.frequency); lfoFiltro.start();
         fonte.connect(filtro); filtro.connect(onda); onda.connect(ambienteGain);
         ambienteGain.connect(ambienteCtx.destination);
         fonte.start();
       }
-      if (ambienteCtx.state === 'suspended') ambienteCtx.resume();
-      ambienteGain.gain.setTargetAtTime(0.045, ambienteCtx.currentTime, 1.1);
+      if (ambienteCtx.state === 'suspended') ambienteCtx.resume().catch(() => {});
+      ambienteGain.gain.setTargetAtTime(0.12, ambienteCtx.currentTime, 1.1); /* suave mas claramente audível: ~-31dBFS RMS medido (antes -46dBFS, inaudível) */
     } else if (ambienteCtx && ambienteGain){
       ambienteGain.gain.setTargetAtTime(0, ambienteCtx.currentTime, 0.5);
     }
@@ -885,7 +895,7 @@ function alternarSom(){
 somBtn.onclick = alternarSom;
 soundUI();
 ['pointerdown','keydown'].forEach(ev => addEventListener(ev, () => {
-  if (gestoAudio) return; gestoAudio = true;
+  if (gestoAudio) return; gestoAudio = true; gestoAudioEm = Date.now();
   if (save.sound && trechoAtual) musicStart(trechoAtual, camadaAgora());
 }, { passive: true }));
 
@@ -2768,7 +2778,7 @@ document.getElementById('mapBtn').onclick = () => { audioInit(); goMap(mode === 
    Instrução visual da caixa ? antes de começar. O nome só é pedido
    uma vez no meio do jogo, ao completar o primeiro capítulo, em meia
    tela e opcional; sem nome joga como convidado, sem travar. */
-var tcTimer = null, tcToastT = null, tcLigado = false, tcNickRetorno = 'jogo', tcInicioPendente = null, tcNomeContinuacao = null;
+var tcTimer = null, tcToastT = null, tcLigado = false, tcMarOuvido = false, tcNickRetorno = 'jogo', tcInicioPendente = null, tcNomeContinuacao = null;
 function tcEl(id){ return document.getElementById(id); }
 function tcToastEntrada(msg){
   const el = tcEl('tcToast'); if (!el) return;
@@ -2860,6 +2870,7 @@ function entradaIntro(){
   tcEl('tcPerfil').classList.remove('on');
   intro.classList.remove('on', 'tc-revelada'); void intro.offsetWidth; intro.classList.add('on');
   tcEl('tcSkip').hidden = false;
+  tcMarOuvido = false;
   clearTimeout(tcTimer); /* a ilha NÃO some sozinha: espera o clique da pessoa */
   musicStart('origem', 'ilha'); /* som de mar suave da ilha; toca no primeiro toque */
 }
@@ -2936,6 +2947,16 @@ function ligarEntrada(){
   tcEl('tcPerfilContinuar').onclick = () => { audioInit(); mostrarMapaEntrada(); };
   tcEl('tcIntro').addEventListener('click', e => {
     if (e.target.closest('button')) return;
+    /* primeiro toque em qualquer lugar da ilha: nasce o som de mar e a
+       pessoa fica na ilha ouvindo (antes esse mesmo clique já entrava
+       e o mar nunca era ouvido). O próximo toque, ou o botão Entrar,
+       entra de verdade. */
+    if (save.sound && !tcMarOuvido && Date.now() - gestoAudioEm < 800){
+      tcMarOuvido = true;
+      tcEl('tcIntro').classList.add('tc-revelada');
+      tcEl('tcSkip').hidden = true;
+      return;
+    }
     audioInit(); mostrarPerfilEntrada();
   });
   tcEl('tcSomIlha').onclick = e => { e.stopPropagation(); alternarSom(); };
